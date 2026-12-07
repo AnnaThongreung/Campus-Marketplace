@@ -1,4 +1,5 @@
 # Campus Marketplace 
+🔗 **Live Demo:** [https://s7g03.l.ake.app/](https://s7g03.l.ake.app/)
 
 A full-stack web application designed for university students to buy, sell, and trade items within their campus community. Built with a relational database backend and role-based access control for Users, Administrators, and Developers.
 
