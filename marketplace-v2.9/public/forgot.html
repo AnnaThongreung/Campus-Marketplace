@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forgot password · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap" style="max-width:460px">
+  <h1 id="title">Forgot password</h1>
+  <div class="panel">
+    <form id="emailForm" class="form" style="max-width:none" novalidate onsubmit="return false">
+      <label for="email">Email</label><input id="email" type="email" autocomplete="email" placeholder="studentID@g.siit.tu.ac.th" maxlength="100" style="width:100%">
+      <label for="phone">Phone number</label><input id="phone" type="tel" autocomplete="tel" placeholder="0812345678" maxlength="20" style="width:100%">
+      <div id="err1" class="msg err hidden"></div>
+      <p><button id="next" class="btn primary" style="width:100%">Continue</button></p>
+      <p style="text-align:center"><a href="login.html">Back to log in</a></p>
+    </form>
+    <form id="pwForm" class="form hidden" style="max-width:none" novalidate onsubmit="return false">
+      <label for="pw">New password</label><input id="pw" type="password" autocomplete="new-password" maxlength="72" style="width:100%">
+      <label for="pw2">Confirm new password</label><input id="pw2" type="password" autocomplete="new-password" maxlength="72" style="width:100%">
+      <div id="err2" class="msg err hidden"></div>
+      <p><button id="save" class="btn primary" style="width:100%">Save password</button></p>
+    </form>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, boot, toast } = CM;
+  const $ = (id) => document.getElementById(id);
+  const show = (id, t) => { $(id).textContent = t; $(id).classList.toggle('hidden', !t); };
+  let token = '';
+  const pre = new URLSearchParams(location.search).get('email'); if (pre) $('email').value = pre;
+  function step1(msg) { token = ''; $('title').textContent = 'Forgot password'; $('pwForm').classList.add('hidden'); $('emailForm').classList.remove('hidden'); show('err1', msg || ''); }
+  $('emailForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); show('err1', '');
+    const email = $('email').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return show('err1', 'Please enter a valid email address.');
+    const phone = $('phone').value.trim();
+    if (!phone) return show('err1', 'Please enter the phone number on your account.');
+    $('next').disabled = true;
+    try { token = (await api.post('/auth/forgot', { email, phone })).token; $('emailForm').classList.add('hidden'); $('title').textContent = 'Choose a new password'; $('pwForm').classList.remove('hidden'); $('pw').focus(); }
+    catch (err) { show('err1', err.message); }
+    $('next').disabled = false;
+  });
+  $('pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); show('err2', '');
+    const pw = $('pw').value;
+    if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return show('err2', 'Password must be at least 8 characters with a letter and a number.');
+    if (pw !== $('pw2').value) return show('err2', 'The two passwords are not the same.');
+    $('save').disabled = true;
+    try { await api.post('/auth/reset', { token, password: pw }); toast('Password changed', 'good'); setTimeout(() => { location.href = 'index.html'; }, 700); }
+    catch (err) { if (/Time ran out/.test(err.message)) step1(err.message); else show('err2', err.message); $('save').disabled = false; }
+  });
+  await boot({ active: '' });
+})();
+</script>
+</body>
+</html>

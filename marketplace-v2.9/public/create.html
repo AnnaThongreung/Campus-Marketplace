@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post an item · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <h1>Post an item</h1>
+  <form id="form" class="panel form" novalidate onsubmit="return false">
+    <label for="name">Title</label><input id="name" maxlength="100" style="width:100%" placeholder="e.g. Calculus textbook, 8th edition">
+    <label for="desc">Description</label><textarea id="desc" maxlength="5000" placeholder="Condition, what is included, where you can meet on campus…"></textarea>
+    <div class="row top">
+      <div><label for="price">Price (฿)</label><input id="price" type="number" min="0" step="0.01" style="width:150px"></div>
+      <div><label for="cond">Condition</label><select id="cond"><option value="NEW">New</option><option value="LIKE_NEW">Like new</option><option value="GOOD" selected>Good</option><option value="FAIR">Fair</option></select></div>
+    </div>
+    <label>Categories<div id="cats" class="checks"></div>
+    <div id="otherRow" class="hidden" style="margin-top:8px"><label for="otherCat">Type the category</label><input id="otherCat" maxlength="50" placeholder="e.g. Sports, Music, Kitchen" style="width:100%"></div>
+    <label for="photos">Photos </label>
+    <input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><div id="previews" class="previews"></div>
+    <div id="err" class="msg err hidden"></div>
+    <p><button id="go" class="btn primary">Post item</button> <a class="btn" href="seller.html">Cancel</a></p>
+  </form>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot } = CM;
+  await boot({ active: 'seller.html', need: 'login' });
+  const $ = (id) => document.getElementById(id);
+  try { (await api.get('/categories')).forEach((c) => { const box = h('input', { type: 'checkbox', value: c.category_id, 'data-name': c.category_name }); if (c.category_name === 'Other') box.addEventListener('change', () => { $('otherRow').classList.toggle('hidden', !box.checked); if (box.checked) $('otherCat').focus(); }); $('cats').append(h('label', {}, box, c.category_name)); }); } catch {}
+  $('photos').addEventListener('change', () => {
+    const files = [...$('photos').files], box = clear($('previews'));
+    if (files.length > 5) { bad('You can upload up to 5 photos.'); $('photos').value = ''; return; }
+    $('err').classList.add('hidden');
+    if (window.URL && URL.createObjectURL) files.forEach((f) => box.append(h('img', { src: URL.createObjectURL(f), alt: '' })));
+  });
+  function bad(t) { $('err').textContent = t; $('err').classList.remove('hidden'); }
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('name').value.trim(), desc = $('desc').value.trim(), price = $('price').value;
+    const cats = [...document.querySelectorAll('#cats input:checked')].map((x) => x.value);
+    if (name.length < 2) return bad('Please enter a title (at least 2 characters).');
+    if (!desc) return bad('Please add a description.');
+    if (price === '' || Number(price) < 0) return bad('Please enter a price of 0 or more.');
+    if (!cats.length) return bad('Please choose at least one category.');
+    const otherOn = !!document.querySelector('#cats input[data-name="Other"]:checked'), otherText = $('otherCat').value.trim().replace(/\s+/g, ' ');
+    if (otherOn && (otherText.length < 2 || otherText.length > 50)) return bad('You chose Other: please type the category (2 to 50 characters).');
+    const fd = new FormData();
+    fd.append('product_name', name); fd.append('description', desc); fd.append('price', price); fd.append('condition_status', $('cond').value);
+    cats.forEach((c) => fd.append('category_ids', c));
+    if (otherOn) fd.append('other_category', otherText);
+    [...$('photos').files].forEach((f) => fd.append('images', f));
+    $('go').disabled = true; $('err').classList.add('hidden');
+    try { const r = await api.post('/products', fd); location.href = 'item.html?id=' + r.product_id; }
+    catch (err) { bad(err.message); $('go').disabled = false; }
+  });
+})();
+</script>
+</body>
+</html>

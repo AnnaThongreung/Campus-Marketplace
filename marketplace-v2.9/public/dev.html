@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Developer console · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <h1>Developer console</h1>
+  <div id="info" class="stats"></div>
+  <div class="two" style="grid-template-columns:1fr 1fr;align-items:start">
+    <div><h2 style="margin-top:8px">Tables</h2><div id="tables" class="tablewrap"></div></div>
+    <div>
+      <h2 style="margin-top:8px">Triggers</h2><div id="triggers" class="tablewrap"></div>
+      <h2>Stored procedures</h2><div id="routines" class="tablewrap"></div>
+    </div>
+  </div>
+  <h2>Run the stored procedure <code>GetSellerSales</code></h2>
+  <div class="panel">
+    <div class="row"><label>Seller id <input id="sid" type="number" min="1" value="2" style="width:100px"></label><button id="run" class="btn primary">Run</button></div>
+    <div id="out" style="margin-top:12px"></div>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, money, toast, act } = CM;
+  await boot({ active: 'dev.html', need: 'developer' });
+  const $ = (id) => document.getElementById(id);
+  const table = (heads, rows) => h('table', {}, h('thead', {}, h('tr', {}, heads.map((x) => h('th', {}, x)))), h('tbody', {}, rows));
+  try {
+    const d = await api.get('/dev/overview');
+    clear($('info')).append(
+      h('div', { class: 'stat' }, h('b', {}, d.info.database_name), h('span', { class: 'muted small' }, 'Database')),
+      h('div', { class: 'stat' }, h('b', {}, d.info.mysql_version), h('span', { class: 'muted small' }, 'MySQL version')),
+      h('div', { class: 'stat' }, h('b', {}, d.tables.length), h('span', { class: 'muted small' }, 'Tables')),
+      h('div', { class: 'stat' }, h('b', {}, d.triggers.length), h('span', { class: 'muted small' }, 'Triggers')),
+      h('div', { class: 'stat' }, h('b', {}, d.roles.map((r) => r.role.toLowerCase() + ' ' + r.n).join(' · ')), h('span', { class: 'muted small' }, 'Accounts by role')));
+    clear($('tables')).append(table(['Table', 'Rows'], d.tables.map((t) => h('tr', {}, h('td', {}, h('code', {}, t.name)), h('td', {}, t.n)))));
+    clear($('triggers')).append(table(['Trigger', 'On table', 'When'], d.triggers.map((t) => h('tr', {}, h('td', {}, h('code', {}, t.name)), h('td', {}, t.table_name), h('td', {}, t.timing + ' ' + t.event)))));
+    clear($('routines')).append(table(['Name', 'Type'], d.routines.map((r) => h('tr', {}, h('td', {}, h('code', {}, r.name)), h('td', {}, r.type)))));
+  } catch (e) { toast(e.message, 'error'); }
+  $('run').onclick = () => act($('run'), async () => {
+    const r = await api.post('/dev/run-sales-summary', { seller_id: Number($('sid').value) });
+    const out = clear($('out'));
+    out.append(h('p', {}, h('b', {}, 'Totals: '), r.total_completed_sales + ' completed sales, ' + money(r.total_revenue)));
+    out.append(r.products.length ? h('div', { class: 'tablewrap' }, table(['Product', 'Price', 'Status', 'Completed sales', 'Revenue'], r.products.map((p) => h('tr', {}, h('td', {}, p.product_name), h('td', {}, money(p.price)), h('td', {}, p.status), h('td', {}, p.completed_sales), h('td', {}, money(p.revenue)))))) : h('div', { class: 'empty' }, 'No products for that seller.'));
+  });
+})();
+</script>
+</body>
+</html>

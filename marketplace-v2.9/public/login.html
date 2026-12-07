@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap" style="max-width:460px">
+  <h1 id="title">Log in</h1>
+  <div class="panel">
+    <div class="tabs" style="margin-top:0"><button id="tLogin" class="on" type="button">Log in</button><button id="tSignup" type="button">Sign up</button></div>
+    <form id="form" class="form" style="max-width:none" novalidate onsubmit="return false">
+      <div id="nameRow" class="hidden"><label for="name">Name</label><input id="name" autocomplete="name" maxlength="100" style="width:100%"></div>
+      <label for="email">Email</label><input id="email" type="email" autocomplete="email" placeholder="studentID@g.siit.tu.ac.th" maxlength="100" style="width:100%" required>
+      <div id="phoneRow" class="hidden"><label for="phone">Phone number</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0812345678" maxlength="20" style="width:100%"></div>
+      <div id="addressRow" class="hidden"><label for="address">Address</label><textarea id="address" autocomplete="street-address" maxlength="300" style="min-height:70px" placeholder="House no., street, district, province, postcode"></textarea></div>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" maxlength="72" style="width:100%" required>
+      
+      <!-- Confirm Password Row (hidden by default, shown in signup mode) -->
+      <div id="confirmPasswordRow" class="hidden">
+        <label for="confirmPassword">Confirm password</label>
+        <input id="confirmPassword" type="password" autocomplete="new-password" maxlength="72" style="width:100%">
+      </div>
+
+      <p id="forgotRow" style="margin:6px 0 0"><a id="forgotLink" href="forgot.html">Forgot password?</a></p>
+      <div id="err" class="msg err hidden"></div>
+      <p><button id="go" class="btn primary" style="width:100%">Log in</button></p>
+    </form>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, boot } = CM;
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  // only allow going back to one of our own pages
+  const next = /^[a-z0-9_-]+\.html(\?[\w=&%.-]*)?$/i.test(params.get('next') || '') ? params.get('next') : 'index.html';
+  let mode = 'login';
+  
+  function setMode(m) {
+    mode = m;
+    $('tLogin').classList.toggle('on', m === 'login'); $('tSignup').classList.toggle('on', m === 'signup');
+    $('nameRow').classList.toggle('hidden', m !== 'signup'); 
+    $('phoneRow').classList.toggle('hidden', m !== 'signup'); 
+    $('addressRow').classList.toggle('hidden', m !== 'signup'); 
+    $('confirmPasswordRow').classList.toggle('hidden', m !== 'signup');
+    $('forgotRow').classList.toggle('hidden', m === 'signup');
+    $('title').textContent = m === 'signup' ? 'Create your account' : 'Log in';
+    $('go').textContent = m === 'signup' ? 'Create account' : 'Log in';
+    $('password').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+    $('err').classList.add('hidden');
+  }
+
+  $('forgotLink').addEventListener('click', () => { const e = $('email').value.trim(); if (e) $('forgotLink').href = 'forgot.html?email=' + encodeURIComponent(e); });
+  $('tLogin').onclick = () => setMode('login'); $('tSignup').onclick = () => setMode('signup');
+  if (params.get('mode') === 'signup') setMode('signup');
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('email').value.trim(), password = $('password').value, name = $('name').value.trim();
+    const phone = $('phone').value.replace(/[\s().-]/g, ''), address = $('address').value.trim().replace(/\s+/g, ' ');
+    const confirmPassword = $('confirmPassword').value;
+    const bad = (t) => { $('err').textContent = t; $('err').classList.remove('hidden'); };
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return bad('Please enter a valid email address.');
+    if (mode === 'signup' && name.length < 2) return bad('Please enter your name.');
+    if (mode === 'signup' && !/^\+?[0-9]{9,15}$/.test(phone)) return bad('Please enter a phone number with 9 to 15 digits (for example 0812345678).');
+    if (mode === 'signup' && (address.length < 10 || address.length > 300)) return bad('Please enter your full address (10 to 300 characters).');
+    if (!password) return bad('Please enter your password.');
+    
+    if (mode === 'signup' && password !== confirmPassword) return bad('Passwords do not match.');
+
+    $('go').disabled = true; $('err').classList.add('hidden');
+    try {
+      await api.post(mode === 'signup' ? '/auth/signup' : '/auth/login', mode === 'signup' ? { name, email, phone, address, password } : { email, password });
+      location.href = next;
+    } catch (err) { bad(err.message); $('go').disabled = false; }
+  });
+
+  const me = await boot({ active: '' });      
+  if (me) location.href = next;
+})();
+</script>
+</body>
+</html>

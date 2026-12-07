@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <h1>Administration</h1>
+  <div class="stats" id="stats"></div>
+  <div class="tabs"><button data-t="reports" class="on">Reports</button><button data-t="users">Users</button><button data-t="orders">Orders</button><button data-t="payouts">Payouts</button><button data-t="banks">Bank changes</button></div>
+  <div id="view"><div class="empty">Loading…</div></div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, money, when, badge, toast, act } = CM;
+  await boot({ active: 'admin.html', need: 'admin' });
+  const $ = (id) => document.getElementById(id);
+  const table = (heads, rows) => h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
+  let tab = 'reports', payMonth = '';
+
+  async function stats() {
+    try {
+      const s = await api.get('/admin/stats');
+      const st = (label, v) => h('div', { class: 'stat' }, h('b', {}, v), h('span', { class: 'muted small' }, label));
+      clear($('stats')).append(st('Users', s.users), st('Active listings', s.active_listings), st('Orders', s.orders), st('Completed orders', s.completed_orders), st('Reports to review', s.pending_reports), st('Bank changes to review', s.pending_bank_changes));
+    } catch (e) { toast(e.message, 'error'); }
+  }
+  const views = {
+    async reports() {
+      const list = await api.get('/admin/reports?status=PENDING');
+      if (!list.length) return h('div', { class: 'empty panel' }, 'No reports waiting. 🎉');
+      return table(['Listing', 'Seller', 'Reported by', 'Reason', 'When', ''], list.map((r) => h('tr', {},
+        h('td', {}, h('a', { href: 'item.html?id=' + r.product_id }, r.product_name), h('div', {}, badge(r.product_status))), h('td', {}, r.seller_name), h('td', {}, r.reporter), h('td', {}, r.reason), h('td', {}, when(r.created_at)),
+        h('td', { class: 'right' }, h('div', { class: 'row', style: 'justify-content:flex-end' },
+          h('button', { class: 'btn sm danger', onclick: (e) => { if (confirm('Remove this listing?')) act(e.currentTarget, async () => { await api.post('/admin/products/' + r.product_id + '/remove'); toast('Listing removed', 'good'); refresh(); }); } }, 'Remove listing'),
+          h('button', { class: 'btn sm', onclick: (e) => act(e.currentTarget, async () => { await api.patch('/admin/reports/' + r.report_id, { report_status: 'DISMISSED' }); toast('Report dismissed', 'good'); refresh(); }) }, 'Dismiss'))))));
+    },
+    async users() {
+      const list = await api.get('/admin/users');
+      return table(['Name', 'Email', 'Role', 'Status', 'Listings', 'Joined', ''], list.map((u) => h('tr', {},
+        h('td', {}, u.name), h('td', {}, u.email), h('td', {}, u.role), h('td', {}, badge(u.account_status)), h('td', {}, u.listings), h('td', {}, when(u.created_at)),
+        h('td', { class: 'right' }, u.role === 'ADMIN' ? '' : h('button', { class: 'btn sm' + (u.account_status === 'ACTIVE' ? ' danger' : ''), onclick: (e) => {
+          const to = u.account_status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+          if (confirm((to === 'SUSPENDED' ? 'Suspend ' : 'Reactivate ') + u.name + '?')) act(e.currentTarget, async () => { await api.patch('/admin/users/' + u.user_id, { account_status: to }); toast('User updated', 'good'); refresh(); }); } }, u.account_status === 'ACTIVE' ? 'Suspend' : 'Reactivate')))));
+    },
+    async payouts() {
+      const d = await api.get('/admin/payouts' + (payMonth ? '?month=' + payMonth : '')); payMonth = d.month;
+      const picker = h('input', { type: 'month', value: d.month, max: d.current_month, onchange: (e) => { payMonth = e.target.value || ''; refresh(); } });
+      const gen = h('button', { class: 'btn primary sm', disabled: !d.can_generate, onclick: (e) => act(e.currentTarget, async () => { const r = await api.post('/admin/payouts/generate', { month: d.month }); toast(r.created ? r.created + ' payout(s) created' : 'Nothing new to create', 'good'); refresh(); }) }, 'Create payouts for ' + d.month);
+      const head = h('div', { class: 'row', style: 'margin-bottom:12px' }, h('label', {}, 'Month ', picker), gen);
+      const totals = h('div', { class: 'stats' }, [['Sales', d.totals.sales_count], ['Sales collected', money(d.totals.gross)], ['Platform commission (income)', money(d.totals.commission)], ['To pay out to sellers', money(d.totals.net)]]
+        .map(([l, v]) => h('div', { class: 'stat' }, h('b', {}, v), h('span', { class: 'muted small' }, l))));
+      if (!d.sellers.length) return h('div', {}, head, h('div', { class: 'empty panel' }, 'No completed sales in this month.'));
+      return h('div', {}, head, totals, table(['Seller', 'Sales', 'Gross', 'Commission', 'Payout', 'Paid to', 'Status', ''], d.sellers.map((s) => h('tr', {},
+        h('td', {}, s.seller_name), h('td', {}, s.sales_count), h('td', {}, money(s.gross)), h('td', {}, money(s.commission)), h('td', {}, h('b', {}, money(s.net))),
+        h('td', {}, s.account ? s.account.bank_name + ' ··· ' + s.account.account_last4 : h('span', { class: 'muted' }, 'No bank account yet')),
+        h('td', {}, s.payout_status ? badge(s.payout_status === 'PAID' ? 'Paid' : 'Pending', s.payout_status === 'PAID' ? 'ok' : 'warn') : badge('Estimate', '')),
+        h('td', { class: 'right' }, s.payout_status === 'PENDING' ? h('button', { class: 'btn sm primary', disabled: !s.account, title: s.account ? '' : 'The seller must add a bank account first',
+          onclick: (e) => { if (confirm('Mark this payout as paid? Do this after you have transferred ' + money(s.net) + ' to ' + s.seller_name + '.')) act(e.currentTarget, async () => { await api.post('/admin/payouts/' + s.payout_id + '/paid'); toast('Marked as paid', 'good'); refresh(); }); } }, 'Mark paid') : '')))));
+    },
+    async banks() {
+      const list = await api.get('/admin/account-changes');
+      if (!list.length) return h('div', { class: 'empty panel' }, 'No bank-detail changes waiting.');
+      return table(['Seller', 'Email', 'Current bank', 'Requested bank', 'Holder', 'Asked', ''], list.map((r) => h('tr', {},
+        h('td', {}, r.seller_name), h('td', {}, r.email), h('td', {}, r.old_bank ? r.old_bank + ' ··· ' + r.old_last4 : '-'), h('td', {}, r.bank_name + ' ··· ' + r.account_last4), h('td', {}, r.account_holder), h('td', {}, when(r.created_at)),
+        h('td', { class: 'right' }, h('div', { class: 'row', style: 'justify-content:flex-end' },
+          h('button', { class: 'btn sm primary', onclick: (e) => { if (confirm('Approve only after you have confirmed with ' + r.seller_name + ' that this request is really from them.')) act(e.currentTarget, async () => { await api.post('/admin/account-changes/' + r.request_id + '/approve'); toast('Bank details updated', 'good'); refresh(); }); } }, 'Approve'),
+          h('button', { class: 'btn sm danger', onclick: (e) => act(e.currentTarget, async () => { await api.post('/admin/account-changes/' + r.request_id + '/reject'); toast('Request rejected', 'good'); refresh(); }) }, 'Reject'))))));
+    },
+    async orders() {
+      const list = await api.get('/admin/orders');
+      if (!list.length) return h('div', { class: 'empty panel' }, 'No orders yet.');
+      return table(['#', 'Item', 'Buyer', 'Seller', 'Price', 'Status', 'When'], list.map((o) => h('tr', {},
+        h('td', {}, o.order_id), h('td', {}, h('a', { href: 'item.html?id=' + o.product_id }, o.product_name)), h('td', {}, o.buyer_name), h('td', {}, o.seller_name), h('td', {}, money(o.price_at_order)), h('td', {}, badge(o.order_status)), h('td', {}, when(o.ordered_at)))));
+    },
+  };
+  async function refresh() {
+    stats();
+    try { clear($('view')).append(await views[tab]()); } catch (e) { toast(e.message, 'error'); }
+  }
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+    tab = b.dataset.t; document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b)); refresh();
+  }));
+  refresh();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payouts · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <div class="row" style="justify-content:space-between;align-items:flex-end">
+    <h1>Payouts</h1>
+    <a href="seller.html" style="font-weight:600">Back to seller dashboard →</a>
+  </div>
+  <div id="top" class="two" style="grid-template-columns:1.5fr 1fr;align-items:start"><div class="empty">Loading…</div></div>
+  <div class="panel" style="margin-top:20px"><h3>Payouts by month</h3><div id="history"></div></div>
+  <div class="panel" style="margin-top:20px">
+    <div class="row" style="justify-content:space-between">
+      <div class="row"><button id="prev" class="btn sm" aria-label="Previous month">‹</button><b id="monthName" style="font-size:20px;min-width:150px;text-align:center"></b><button id="next" class="btn sm" aria-label="Next month">›</button></div>
+      <a id="csv" class="btn sm" href="#">⬇ Download CSV</a>
+    </div>
+    <div id="sales" class="tablewrap" style="margin-top:12px"></div>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, money, when, badge, toast, act } = CM;
+  await boot({ active: 'earnings.html', need: 'login' });
+  const $ = (id) => document.getElementById(id);
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const nice = (m) => MONTHS[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4);
+  const shift = (m, d) => { let y = Number(m.slice(0, 4)), n = Number(m.slice(5)) + d; while (n < 1) { n += 12; y--; } while (n > 12) { n -= 12; y++; } return y + '-' + String(n).padStart(2, '0'); };
+  const fullDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const bankLine = (a) => a.bank_name + ' ··· ' + a.account_last4;
+  let month = new URLSearchParams(location.search).get('month') || '';
+  let showForm = false;
+
+  async function load() {
+    let d;
+    try { d = await api.get('/seller/earnings' + (month ? '?month=' + month : '')); } catch (e) { toast(e.message, 'error'); return; }
+    month = d.month;
+    const isCurrent = d.month === d.current_month;
+    $('monthName').textContent = nice(d.month);
+    $('prev').disabled = false; $('next').disabled = isCurrent;
+    $('csv').href = '/api/seller/earnings.csv?month=' + d.month;
+
+    /* left card: this month's payout */
+    const status = d.is_estimate ? badge('Estimate', '') : badge(d.payout_status === 'PAID' ? 'Paid' : 'Payout pending', d.payout_status === 'PAID' ? 'ok' : 'warn');
+    const when_ = d.payout_status === 'PAID' && d.paid_at ? 'Paid on ' + when(d.paid_at)
+      : 'Paid around ' + fullDate(d.paid_around) + (d.account ? ' to ' + bankLine(d.account) : '');
+    const row = (label, value, strong, extra) => h('div', { class: 'row', style: 'justify-content:space-between;padding:8px 0;' + (strong ? 'border-top:1px solid #e3e6ea;font-weight:700' : '') }, h('span', { class: strong ? '' : 'muted' }, label, extra), h('span', {}, value));
+    const left = h('div', { class: 'panel' },
+      h('div', { class: 'muted' }, isCurrent ? 'Your payout for ' + nice(d.month) + ' so far' : 'Your payout for ' + nice(d.month)),
+      h('div', { style: 'font-size:46px;font-weight:800;line-height:1.2' }, money(d.net)),
+      h('div', { class: 'row' }, status, h('span', { class: 'muted' }, when_)),
+      h('div', { style: 'margin-top:18px' },
+        row('Sales collected (' + d.sales_count + (d.sales_count === 1 ? ' sale)' : ' sales)'), money(d.gross)),
+        row('Platform commission (' + Math.round(d.rate * 100) + '%)', '−' + money(d.commission)),
+        row('Your payout', money(d.net), true)));
+
+    /* right card: paid to */
+    const right = h('div', { class: 'panel' }, h('h3', {}, 'Paid to'));
+    const form = () => {
+      const bank = h('select', {}, h('option', { value: '' }, 'Choose your bank'), d.banks.map((b) => h('option', { value: b }, b)));
+      const holder = h('input', { placeholder: 'Account holder name', maxlength: 100, style: 'width:100%' });
+      const num = h('input', { placeholder: 'Account number', inputmode: 'numeric', maxlength: 20, autocomplete: 'off', style: 'width:100%' });
+      const err = h('div', { class: 'msg err hidden' });
+      const send = h('button', { class: 'btn primary sm', onclick: () => act(send, async () => {
+        err.classList.add('hidden');
+        try { const r = await api.post('/seller/payout-account', { bank_name: bank.value, account_holder: holder.value, account_number: num.value }); toast(r.applied ? 'Payout account saved' : 'Change requested', 'good'); showForm = false; load(); }
+        catch (e) { err.textContent = e.message; err.classList.remove('hidden'); } }) }, d.account ? 'Send change request' : 'Save payout account');
+      return h('div', { style: 'margin-top:10px' }, h('div', { style: 'display:grid;gap:8px' }, bank, holder, num), err, send, ' ', h('button', { class: 'btn sm', onclick: () => { showForm = false; load(); } }, 'Cancel'));
+    };
+    if (d.account) {
+      right.append(h('div', { style: 'margin:8px 0' }, h('div', { style: 'font-size:19px;font-weight:700' }, d.account.bank_name), h('div', { class: 'muted' }, d.account.account_holder), h('div', { class: 'muted' }, '··· ··· ' + d.account.account_last4)));
+      if (d.change_request) right.append(h('div', { class: 'msg', style: 'background:#fff2cc;color:#8a6100' }, 'Change requested: ' + d.change_request.bank_name + ' ··· ' + d.change_request.account_last4 + ' (waiting for approval)'));
+      else if (showForm) right.append(form());
+      else right.append(h('a', { href: '#', style: 'font-weight:700', onclick: (e) => { e.preventDefault(); showForm = true; load(); } }, 'Request a change'));
+    } else {
+      right.append(form());
+    }
+    clear($('top')).append(left, right);
+
+    /* history */
+    const hist = clear($('history'));
+    if (!d.history.length) hist.append(h('div', { class: 'empty' }, 'No payouts yet.'));
+    else hist.append(h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Month', 'Sales', 'Gross', 'Commission', 'Payout', 'Status'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.history.map((p) => h('tr', { style: 'cursor:pointer', onclick: () => { month = p.payout_month; load(); scrollTo(0, 0); } },
+        h('td', {}, nice(p.payout_month)), h('td', {}, p.sales_count), h('td', {}, money(p.gross)), h('td', {}, '−' + money(p.commission)), h('td', {}, h('b', {}, money(p.net))),
+        h('td', {}, badge(p.payout_status === 'PAID' ? 'Paid' : 'Pending', p.payout_status === 'PAID' ? 'ok' : 'warn'), p.paid_at ? h('div', { class: 'muted small' }, when(p.paid_at)) : null)))))));
+
+    /* this month's sales */
+    const sales = clear($('sales'));
+    if (!d.sales.length) sales.append(h('div', { class: 'empty' }, 'No sales in ' + nice(d.month)));
+    else sales.append(h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'Item', 'Buyer', 'Sale', 'Commission', 'Your payout'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.sales.map((s) => h('tr', {}, h('td', {}, when(s.completed_at)), h('td', {}, h('a', { href: 'item.html?id=' + s.product_id }, s.product_name)), h('td', {}, s.buyer_name),
+        h('td', {}, money(s.price_at_order)), h('td', {}, '−' + money(s.commission)), h('td', {}, h('b', {}, money(s.payout))))))));
+  }
+  $('prev').onclick = () => { month = shift(month, -1); showForm = false; load(); };
+  $('next').onclick = () => { month = shift(month, 1); showForm = false; load(); };
+  load();
+})();
+</script>
+</body>
+</html>

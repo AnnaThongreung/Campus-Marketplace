@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopping bag · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <h1>Shopping bag</h1>
+  <div id="result"></div>
+  <div id="items"><div class="empty">Loading…</div></div>
+  <div id="summary"></div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, money, photo, badge, COND, toast, act, refreshBag } = CM;
+  await boot({ active: 'bag.html', need: 'login' });
+  let profile = {}; try { profile = await api.get('/profile'); } catch {}
+  let method = 'PROMPTPAY', fulfil = 'PICKUP', deliverTo = null;
+  const $ = (id) => document.getElementById(id);
+
+  async function render() {
+    let bag; try { bag = await api.get('/bag'); } catch (e) { toast(e.message, 'error'); return; }
+    const box = clear($('items')), sum = clear($('summary'));
+    refreshBag();
+    if (!bag.items.length) {
+      if (!$('result').firstChild) box.append(h('div', { class: 'empty panel' }, 'Your bag is empty.', h('p', {}, h('a', { class: 'btn primary', href: 'index.html' }, 'Browse items'))));
+      return;
+    }
+    bag.items.forEach((it) => {
+      const ok = it.status === 'AVAILABLE';
+      box.append(h('div', { class: 'line' },
+        h('a', { href: 'item.html?id=' + it.product_id }, photo(it.cover_image, it.product_name, 't')),
+        h('div', { class: 'grow' }, h('a', { href: 'item.html?id=' + it.product_id, style: 'font-weight:700;color:inherit;text-decoration:none' }, it.product_name),
+          h('div', { class: 'muted small' }, 'Seller: ' + it.seller_name + ' · ' + (COND[it.condition_status] || '')), ok ? null : badge('No longer available', 'bad')),
+        h('div', { class: 'price' }, money(it.price)),
+        h('button', { class: 'btn sm', onclick: (e) => act(e.currentTarget, async () => { await api.del('/bag/' + it.product_id); render(); }) }, 'Remove')));
+    });
+
+    const pick = (name, value, label, sub, current, set) => h('label', { class: 'line', style: 'cursor:pointer;margin:6px 0' },
+      h('input', { type: 'radio', name, value, checked: value === current, onchange: () => set(value) }), h('div', {}, h('b', {}, label)));
+    const total = bag.items.filter((i) => i.status === 'AVAILABLE').length;
+
+    const addrBox = h('div', { id: 'addrBox', class: fulfil === 'DELIVERY' ? '' : 'hidden', style: 'margin:6px 0 10px' },
+      h('label', { for: 'deliverTo', style: 'font-weight:600;font-size:14px' }, 'Delivery address'),
+      h('textarea', { id: 'deliverTo', maxlength: 300, style: 'min-height:70px', oninput: (e) => { deliverTo = e.target.value; } }, deliverTo != null ? deliverTo : (profile.address || '')));
+
+    // ส่วนแสดง QR Code สำหรับ PromptPay
+    const qrBox = h('div', { id: 'qrBox', class: method === 'PROMPTPAY' ? '' : 'hidden', style: 'margin:10px 0;text-align:center;padding:16px;background:#f8f9fb;border:1px solid var(--line);border-radius:8px' },
+      h('div', { style: 'font-weight:600;margin-bottom:8px' }, 'Scan QR Code to Pay'),
+      h('img', { src: 'https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=CampusMarketplacePayment', alt: 'PromptPay QR', style: 'width:150px;height:150px;display:block;margin:0 auto' }),
+      h('div', { class: 'muted small', style: 'margin-top:6px' }, 'Use any banking app to scan'));
+
+    // ส่วนฟอร์มกรอกบัตรเครดิต/เดบิต (เอาส่วนบันทึกบัตรออกแล้ว)
+    const cardBox = h('div', { id: 'cardBox', class: method === 'CARD' ? '' : 'hidden', style: 'margin:10px 0;padding:14px;background:#f8f9fb;border:1px solid var(--line);border-radius:8px' },
+      h('div', { style: 'margin-bottom:10px' },
+        h('input', { type: 'text', placeholder: 'Card Holder Name', maxlength: 100, style: 'width:100%' })
+      ),
+      h('div', { style: 'margin-bottom:10px' },
+        h('input', { type: 'text', placeholder: 'Card Number', maxlength: 19, style: 'width:100%' })
+      ),
+      h('div', { class: 'row', style: 'gap:8px' },
+        h('input', { type: 'text', placeholder: 'MM/YY', maxlength: 5, style: 'flex:1' }),
+        h('input', { type: 'password', placeholder: '000', maxlength: 4, style: 'flex:1' })
+      )
+    );
+
+    const tel = (n) => h('a', { href: 'tel:' + n }, n);
+    const go = h('button', { class: 'btn primary', style: 'width:100%;font-size:17px;background:#fde047;color:#1e293b;border-color:#eab308;font-weight:700', onclick: () => act(go, async () => {
+      const addr = fulfil === 'DELIVERY' ? ($('deliverTo').value || '').trim().replace(/\s+/g, ' ') : '';
+      if (fulfil === 'DELIVERY' && addr.length < 10) return toast('Please type the address to deliver to (at least 10 characters).', 'error');
+      const r = await api.post('/bag/checkout', { payment_method: method, fulfillment_method: fulfil, delivery_address: fulfil === 'DELIVERY' ? addr : undefined });
+      const res = clear($('result'));
+      if (r.placed.length) {
+        const paid = r.placed.reduce((a, x) => a + Number(x.amount || 0), 0);
+        res.append(h('div', { class: 'msg good' }, h('b', {}, 'Payment received: ' + money(paid) + '. '), r.placed.length + (r.placed.length === 1 ? ' item' : ' items') + ' bought. Your order is confirmed. ', h('a', { href: 'orders.html' }, 'View my orders')));
+        r.placed.forEach((x) => res.append(h('div', { class: 'msg good' }, h('b', {}, x.product_name + ': '),
+          x.fulfillment_method === 'PICKUP'
+            ? ['Collect it from ', h('b', {}, x.seller_name), ' at ', x.seller_address, '. Seller phone: ', tel(x.seller_phone), '.']
+            : [h('b', {}, x.seller_name), ' will send it to ', addr, '. Seller phone: ', tel(x.seller_phone), '.'])));
+      }
+      r.failed.forEach((f) => res.append(h('div', { class: 'msg err' }, f.product_name + ': ' + f.reason)));
+      render();
+    }) }, 'Pay ' + money(bag.total));
+
+    sum.append(h('div', { class: 'panel', style: 'max-width:520px;margin-left:auto' },
+      h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', {}, 'Total'), h('b', { style: 'font-size:22px' }, money(bag.total))),
+      h('h3', { style: 'margin-top:14px' }, 'Delivery option'),
+      pick('get', 'PICKUP', 'Pickup', '', fulfil, (v) => { fulfil = v; addrBox.classList.add('hidden'); }),
+      pick('get', 'DELIVERY', 'Delivery', '', fulfil, (v) => { fulfil = v; addrBox.classList.remove('hidden'); }),
+      addrBox,
+      h('h3', { style: 'margin-top:14px' }, 'Pay with'),
+      pick('pay', 'PROMPTPAY', 'PromptPay QR', '', method, (v) => { method = v; qrBox.classList.remove('hidden'); cardBox.classList.add('hidden'); }),
+      qrBox,
+      pick('pay', 'CARD', 'Credit / debit card', '', method, (v) => { method = v; cardBox.classList.remove('hidden'); qrBox.classList.add('hidden'); }),
+      cardBox,
+      total ? h('div', { style: 'margin-top:14px' }, go, h('div', { class: 'muted small', style: 'text-align:center;margin-top:8px' }, 'By clicking the button you confirm to have accepted ', h('a', { href: '#' }, 'Terms of Service'))) : null));
+  }
+  render();
+})();
+</script>
+</body>
+</html>

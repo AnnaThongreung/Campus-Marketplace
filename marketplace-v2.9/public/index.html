@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browse · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <!-- <h1>Marketplace</h1> -->
+  <div id="chips" class="chips"></div>
+  <div id="count" class="muted small"></div>
+  <div id="grid" class="grid"></div>
+  <div id="pager" class="pager"></div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, productCard, toast, money } = CM;
+  const $ = (id) => document.getElementById(id);
+  const me = await boot({ active: 'index.html' });
+  const saved = new Set();
+  if (me) { try { (await api.get('/saved')).forEach((p) => saved.add(p.product_id)); } catch {} }
+  await CM.catsReady;                                   // category names for the filter chips
+  let page = Math.max(1, parseInt(new URLSearchParams(location.search).get('page'), 10) || 1);
+  const SORTS = { price_asc: 'Price: low to high', price_desc: 'Price: high to low' };
+
+  function chips() {                                     // the active search / filters, each removable
+    const F = CM.filters, box = clear($('chips'));
+    const add = (text, key) => box.append(h('button', { class: 'chip', type: 'button', title: 'Remove', onclick: () => CM.setFilters(key === 'category' ? { category: '', other: '' } : { [key]: '' }) }, text + '  ✕'));
+    if (F.q) add('“' + F.q + '”', 'q');
+    if (F.category) add((CM.categoryName(F.category) || 'Category') + (F.other ? ': ' + F.other : ''), 'category');
+    if (F.min) add('From ' + money(F.min), 'min');
+    if (F.max) add('Up to ' + money(F.max), 'max');
+    if (F.sort) add(SORTS[F.sort] || F.sort, 'sort');
+  }
+
+  async function load() {
+    const F = CM.filters, p = new URLSearchParams(), shown = new URLSearchParams();
+    const set = (k, v, shownKey) => { if (v) { p.set(k, v); shown.set(shownKey || k, v); } };
+    set('q', F.q); set('category', F.category); set('other', F.other); set('minPrice', F.min, 'min'); set('maxPrice', F.max, 'max'); set('sort', F.sort);
+    if (page > 1) shown.set('page', page);
+    history.replaceState(null, '', shown.toString() ? '?' + shown : location.pathname);
+    p.set('page', page); p.set('limit', 12);
+    let r;
+    try { r = await api.get('/products?' + p); } catch (e) { toast(e.message, 'error'); return; }
+    chips();
+    $('count').textContent = r.total === 0 ? '' : r.total + (r.total === 1 ? ' item' : ' items') + ' found';
+    const grid = clear($('grid'));
+    const filtered = !!(F.q || F.category || F.min || F.max || F.sort);
+    if (!r.items.length) grid.append(h('div', { class: 'empty panel', style: 'grid-column:1/-1' }, filtered ? 'No items match. Try different words or remove a filter.' : 'Nothing is for sale yet.'));
+    r.items.forEach((it) => grid.append(productCard(it, { saved })));
+    const pager = clear($('pager'));
+    if (r.pages > 1) {
+      pager.append(h('button', { class: 'btn sm', disabled: page <= 1, onclick: () => { page--; load(); scrollTo(0, 0); } }, '← Previous'),
+        h('span', { class: 'muted' }, 'Page ' + r.page + ' of ' + r.pages),
+        h('button', { class: 'btn sm', disabled: page >= r.pages, onclick: () => { page++; load(); scrollTo(0, 0); } }, 'Next →'));
+    }
+  }
+  window.addEventListener('cm:search', () => { page = 1; load(); });    // fired by the search box and filter icon in the top bar
+  load();
+})();
+</script>
+</body>
+</html>

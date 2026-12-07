@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My orders · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <h1>My orders</h1>
+  <div id="orders"><div class="empty">Loading…</div></div>
+  <h2>Saved for later</h2>
+  <div id="saved"><div class="empty">Loading…</div></div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, money, when, photo, badge, COND, toast, act, addToBag } = CM;
+  await boot({ active: 'orders.html', need: 'login' });
+  const $ = (id) => document.getElementById(id);
+
+  function reviewForm(o, holder) {
+    const rating = h('select', {}, [5, 4, 3, 2, 1].map((n) => h('option', { value: n }, n + ' ★')));
+    const comment = h('input', { placeholder: 'Comment (optional)', maxlength: 500, style: 'flex:1;min-width:160px' });
+    const go = h('button', { class: 'btn primary sm', onclick: () => act(go, async () => {
+      await api.post('/reviews', { product_id: o.product_id, rating: Number(rating.value), comment: comment.value.trim() });
+      toast('Thanks for your review!', 'good'); holder.replaceWith(badge('Reviewed ✓', 'ok')); }) }, 'Submit review');
+    return h('div', { class: 'row', style: 'margin-top:8px' }, rating, comment, go);
+  }
+
+  async function loadOrders() {
+    let list; try { list = await api.get('/orders/mine'); } catch (e) { toast(e.message, 'error'); return; }
+    const box = clear($('orders'));
+    if (!list.length) { box.append(h('div', { class: 'empty panel' }, 'You have not ordered anything yet. ', h('a', { href: 'index.html' }, 'Browse items'))); return; }
+    list.forEach((o) => {
+      const holder = h('div', {});
+      if (o.order_status === 'COMPLETED') holder.append(o.reviewed ? badge('Reviewed ✓', 'ok') : reviewForm(o, holder));
+      box.append(h('div', { class: 'line', style: 'align-items:flex-start' },
+        h('a', { href: 'item.html?id=' + o.product_id }, photo(o.cover_image, o.product_name, 't')),
+        h('div', { class: 'grow' },
+          h('a', { href: 'item.html?id=' + o.product_id, style: 'font-weight:700;color:inherit;text-decoration:none' }, o.product_name),
+          h('div', { class: 'muted small' }, 'Seller: ' + o.seller_name + ' · ' + money(o.price_at_order) + ' · ' + when(o.ordered_at)),
+          h('div', { style: 'margin-top:6px' }, o.fulfillment_method === 'DELIVERY' ? [h('b', {}, 'Delivery to: '), o.delivery_address] : [h('b', {}, 'Pickup from: '), o.seller_address],
+            h('br'), h('b', {}, o.seller_name + ': '), h('a', { href: 'tel:' + o.seller_phone }, o.seller_phone)),
+          h('div', { class: 'row', style: 'margin-top:6px' }, (o.order_status === 'COMPLETED' ? badge('Confirmed', 'ok') : badge(o.order_status)), badge(o.payment_status === 'PAID' ? 'Paid' : o.payment_status === 'REFUNDED' ? 'Refunded' : 'Unpaid', o.payment_status === 'PAID' ? 'ok' : o.payment_status === 'REFUNDED' ? 'warn' : 'bad')),
+          holder)));
+    });
+  }
+
+  async function loadSaved() {
+    let list; try { list = await api.get('/saved'); } catch (e) { toast(e.message, 'error'); return; }
+    const box = clear($('saved'));
+    if (!list.length) { box.append(h('div', { class: 'empty panel' }, 'Nothing saved yet. Tap the heart on an item to keep it here.')); return; }
+    list.forEach((p) => box.append(h('div', { class: 'line' },
+      h('a', { href: 'item.html?id=' + p.product_id }, photo(p.cover_image, p.product_name, 't')),
+      h('div', { class: 'grow' }, h('a', { href: 'item.html?id=' + p.product_id, style: 'font-weight:700;color:inherit;text-decoration:none' }, p.product_name),
+        h('div', { class: 'muted small' }, p.seller_name + ' · ' + (COND[p.condition_status] || '')), badge(p.status)),
+      h('div', { class: 'price' }, money(p.price)),
+      p.status === 'AVAILABLE' && p.seller_id !== CM.state.me.user_id ? h('button', { class: 'btn primary sm', onclick: (e) => addToBag(p.product_id, e.currentTarget) }, 'Add to bag') : null,
+      h('button', { class: 'btn sm', onclick: (e) => act(e.currentTarget, async () => { await api.del('/saved/' + p.product_id); loadSaved(); }) }, 'Remove'))));
+  }
+  loadOrders(); loadSaved();
+})();
+</script>
+</body>
+</html>

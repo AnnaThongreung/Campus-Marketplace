@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap" id="main"><div class="empty">Loading…</div></main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, h, clear, boot, money, when, COND, badge, stars, photo, toast, act, addToBag, toggleSave, refreshBag, goLogin } = CM;
+  const me = await boot({ active: 'index.html' });
+  const main = document.getElementById('main');
+  const id = Number(new URLSearchParams(location.search).get('id'));
+  let d;
+  try { d = await api.get('/products/' + id); }
+  catch (e) { clear(main).append(h('div', { class: 'empty panel' }, e.status === 404 || !id ? 'This listing is not available any more.' : e.message, h('p', {}, h('a', { href: 'index.html' }, '← Back to browse')))); return; }
+
+  const p = d.product, own = me && me.user_id === p.seller_id, available = p.status === 'AVAILABLE';
+  document.title = p.product_name + ' · Campus Marketplace';
+  let isSaved = d.is_saved;
+
+  // gallery
+  const imgs = d.images.length ? d.images : [null];
+  const mainImg = photo(imgs[0], p.product_name);
+  mainImg.style.width = '100%';
+  mainImg.style.aspectRatio = '4/3';
+  mainImg.style.objectFit = 'contain';
+  mainImg.style.borderRadius = 'var(--r)';
+  mainImg.style.background = '#e5e7eb';
+  mainImg.style.border = '1px solid var(--line)';
+  const thumbs = h('div', { class: 'thumbs' });
+  if (imgs.length > 1) imgs.forEach((src, i) => { const t = photo(src, 'Photo ' + (i + 1)); if (i === 0) t.classList.add('on'); t.onclick = () => { mainImg.src = src; thumbs.querySelectorAll('img').forEach((x) => x.classList.remove('on')); t.classList.add('on'); }; thumbs.append(t); });
+
+  // buttons
+  const actions = h('div', { class: 'row', style: 'margin:16px 0' });
+  if (own) {
+    actions.append(h('span', { class: 'muted' }, 'This is your listing.'), h('a', { class: 'btn', href: 'seller.html' }, 'Manage in Sell'));
+  } else if (!available) {
+    actions.append(badge(p.status === 'SOLD' ? 'This item has been sold' : 'Not available', 'bad'));
+  } else {
+    if (d.has_pending_order) actions.append(h('a', { class: 'btn', href: 'orders.html' }, 'You have a pending order →'));
+    else if (d.in_bag) actions.append(h('a', { class: 'btn primary', href: 'bag.html' }, 'In your bag ✓  View bag'));
+    else {
+      actions.append(h('button', { class: 'btn primary', onclick: async (e) => { if (await addToBag(id, e.currentTarget)) location.reload(); } }, 'Add to bag'),
+        h('button', { class: 'btn', onclick: async (e) => { if (await addToBag(id, e.currentTarget)) location.href = 'bag.html'; } }, 'Buy now'));
+    }
+  }
+  if (!own) {
+    const heart = h('button', { class: 'btn', onclick: async () => { const want = !isSaved; if (await toggleSave(id, want)) { isSaved = want; heart.textContent = want ? '♥ Saved' : '♡ Save'; } } }, isSaved ? '♥ Saved' : '♡ Save');
+    actions.append(heart);
+  }
+
+  const info = h('div', {},
+    h('div', { class: 'row' }, badge(p.status), badge(COND[p.condition_status] || p.condition_status, '')),
+    h('h1', { style: 'margin:8px 0' }, p.product_name),
+    h('div', { class: 'price', style: 'font-size:30px' }, money(p.price)),
+    h('div', { style: 'margin:6px 0' }, stars(p.avg_rating, p.review_count)),
+    actions,
+    h('div', { class: 'panel' },
+      h('h3', {}, 'Description'), h('p', { style: 'white-space:pre-wrap;margin:0' }, p.description),
+      h('p', { class: 'muted small', style: 'margin:12px 0 0' }, 'Categories: ' + (p.categories.map((c) => (c.category_name === 'Other' && p.other_category ? 'Other: ' + p.other_category : c.category_name)).join(', ') || '-') + ' · Listed ' + when(p.created_at))),
+    h('div', { class: 'panel', style: 'margin-top:12px' }, h('b', {}, 'Seller: '), p.seller_name, h('div', { class: 'muted small' }, 'Member since ' + new Date(p.seller_since).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }))));
+
+  if (me && !own) {
+    const reason = h('textarea', { maxlength: 255, placeholder: 'What is wrong with this listing?', style: 'min-height:70px' });
+    const send = h('button', { class: 'btn sm danger', onclick: () => act(send, async () => {
+      if (!reason.value.trim()) return toast('Please write a reason.', 'error');
+      await api.post('/reports', { product_id: id, reason: reason.value.trim() }); reason.value = ''; toast('Report sent. Thank you!', 'good'); }) }, 'Send report');
+    info.append(h('details', { class: 'report' }, h('summary', {}, '⚑ Report this listing'), h('div', { style: 'margin-top:8px' }, reason, send)));
+  }
+
+  // reviews
+  const reviews = h('div', {});
+  if (!d.reviews.length) reviews.append(h('p', { class: 'muted' }, 'No reviews yet.'));
+  d.reviews.forEach((r) => reviews.append(h('div', { class: 'panel', style: 'margin:8px 0' },
+    h('div', { class: 'row' }, h('b', {}, r.name), h('span', { class: 'stars' }, '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating)), h('span', { class: 'muted small' }, when(r.created_at))),
+    r.comment ? h('p', { style: 'margin:6px 0 0;white-space:pre-wrap' }, r.comment) : null)));
+  let reviewForm = null;
+  if (d.can_review) {
+    const rating = h('select', {}, [5, 4, 3, 2, 1].map((n) => h('option', { value: n }, n + ' ★')));
+    const comment = h('textarea', { maxlength: 2000, placeholder: 'How was the item and the handover? (optional)' });
+    const submit = h('button', { class: 'btn primary', onclick: () => act(submit, async () => {
+      await api.post('/reviews', { product_id: id, rating: Number(rating.value), comment: comment.value.trim() }); toast('Thanks for your review!', 'good'); setTimeout(() => location.reload(), 600); }) }, 'Submit review');
+    reviewForm = h('div', { class: 'panel', style: 'margin:12px 0;border-color:#b6c4ff' }, h('h3', {}, 'Write a review'), h('div', { class: 'row' }, h('label', {}, 'Rating ', rating)), comment, h('p', { style: 'margin:8px 0 0' }, submit));
+  }
+
+  clear(main).append(
+    h('p', { class: 'small', style: 'margin:16px 0 0' }, h('a', { href: 'index.html' }, '← Back to browse')),
+    h('div', { class: 'two' }, h('div', { class: 'gallery' }, mainImg, thumbs), info),
+    h('h2', {}, 'Reviews'), reviewForm, reviews);
+})();
+</script>
+</body>
+</html>

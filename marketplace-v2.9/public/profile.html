@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My profile · Campus Marketplace</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap">
+  <h1>My profile</h1>
+  <div class="two" style="grid-template-columns:1fr 1fr;align-items:start">
+    <form id="details" class="panel form" style="max-width:none" novalidate onsubmit="return false">
+      <h3 style="margin-top:0">Contact details</h3>
+      <label for="name">Name</label><input id="name" maxlength="100" style="width:100%">
+      <label for="email">Email</label><input id="email" readonly style="width:100%;background:#f3f4f6">
+      <label for="phone">Phone number</label><input id="phone" type="tel" inputmode="tel" maxlength="20" style="width:100%">
+      <label for="address">Address</label><textarea id="address" maxlength="300" style="min-height:90px"></textarea>
+      <div id="err1" class="msg err hidden"></div>
+      <p><button id="save" class="btn primary">Save changes</button></p>
+    </form>
+    <form id="pwForm" class="panel form" style="max-width:none" novalidate onsubmit="return false">
+      <h3 style="margin-top:0">Change password</h3>
+      <label for="cur">Current Password</label><input id="cur" type="password" autocomplete="current-password" style="width:100%">
+      <label for="new1">New Password</label><input id="new1" type="password" autocomplete="new-password" maxlength="72" style="width:100%">
+      <label for="new2">Confirm Password</label><input id="new2" type="password" autocomplete="new-password" maxlength="72" style="width:100%">
+      <div id="err2" class="msg err hidden"></div>
+      <p><button id="savePw" class="btn">Change Password</button></p>
+    </form>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const { api, boot, toast } = CM;
+  const $ = (id) => document.getElementById(id);
+  await boot({ active: '', need: 'login' });
+  const show = (id, t) => { $(id).textContent = t; $(id).classList.toggle('hidden', !t); };
+  try { const p = await api.get('/profile'); $('name').value = p.name; $('email').value = p.email; $('phone').value = p.phone; $('address').value = p.address; } catch (e) { toast(e.message, 'error'); }
+  $('details').addEventListener('submit', async (e) => {
+    e.preventDefault(); show('err1', '');
+    const phone = $('phone').value.replace(/[\s().-]/g, ''), address = $('address').value.trim().replace(/\s+/g, ' ');
+    if ($('name').value.trim().length < 2) return show('err1', 'Please enter your name.');
+    if (!/^\+?[0-9]{9,15}$/.test(phone)) return show('err1', 'Please enter a phone number with 9 to 15 digits (for example 0812345678).');
+    if (address.length < 10) return show('err1', 'Please enter your full address (at least 10 characters).');
+    $('save').disabled = true;
+    try { await api.patch('/profile', { name: $('name').value.trim(), phone, address }); toast('Profile saved', 'good'); setTimeout(() => location.reload(), 700); }
+    catch (err) { show('err1', err.message); $('save').disabled = false; }
+  });
+  $('pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); show('err2', '');
+    const n = $('new1').value;
+    if (!$('cur').value) return show('err2', 'Please type your current password.');
+    if (n.length < 8 || !/[A-Za-z]/.test(n) || !/[0-9]/.test(n)) return show('err2', 'New password must be at least 8 characters with a letter and a number.');
+    if (n !== $('new2').value) return show('err2', 'The two new passwords are not the same.');
+    $('savePw').disabled = true;
+    try { await api.post('/profile/password', { current_password: $('cur').value, new_password: n }); toast('Password changed', 'good'); $('cur').value = $('new1').value = $('new2').value = ''; }
+    catch (err) { show('err2', err.message); }
+    $('savePw').disabled = false;
+  });
+})();
+</script>
+</body>
+</html>
